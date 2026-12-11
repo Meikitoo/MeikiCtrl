@@ -317,6 +317,9 @@ details.adv summary:hover { color: var(--white); }
 .seg, .corners { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .seg.center { justify-content: center; }
 .corners { display: grid; grid-template-columns: 1fr 1fr; }
+.move-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.move-row .hint { margin: 0; }
+#ov-move.on { background: var(--white); color: var(--black); border-color: var(--white); font-weight: 600; }
 .seg button, .corners button {
   background: transparent;
   border: 1px solid var(--line2);

@@ -335,7 +335,30 @@ $("remap-reset").addEventListener("click", () => { P().remap = DEFAULT_REMAP.sli
 $("hide").addEventListener("change", (e) => { S.hideController = e.target.checked; save(); });
 
 // ---------- Overlay ----------
-$$("#corners button").forEach((b) => b.addEventListener("click", () => { S.overlay.corner = +b.dataset.corner; save(); renderOverlay(); }));
+$$("#corners button").forEach((b) =>
+  b.addEventListener("click", () => {
+    S.overlay.corner = +b.dataset.corner;
+    S.overlay.free = false;
+    invoke("set_overlay_corner", { corner: S.overlay.corner });
+    renderOverlay();
+  })
+);
+// Déplacer l'overlay à la souris (même chose que F10).
+$("ov-move").addEventListener("click", () => invoke("set_overlay_edit", { on: !(live && live.overlayEdit) }));
+function renderMove(st) {
+  const b = $("ov-move");
+  b.classList.toggle("on", st.overlayEdit);
+  b.textContent = st.overlayEdit ? t("Terminer (F10)") : t("Déplacer à la souris");
+  $("ov-move-hint").textContent = st.overlayEdit
+    ? t("Attrape la manette et glisse-la où tu veux.")
+    : st.overlayFree
+      ? t("Position libre. Choisis un coin pour la ranger.")
+      : t("Ou place-la où tu veux : glisser-déposer.");
+  if (S.overlay.free !== st.overlayFree) {
+    S.overlay.free = st.overlayFree;
+    renderOverlay();
+  }
+}
 $$("#models button").forEach((b) => b.addEventListener("click", () => { S.overlay.model = +b.dataset.model; save(); renderOverlay(); }));
 $$("#skins button").forEach((b) => b.addEventListener("click", () => { S.overlay.skin = +b.dataset.skin; save(); renderOverlay(); }));
 $$("input[data-ov]").forEach((el) =>
@@ -348,7 +371,7 @@ $$("input[data-ov]").forEach((el) =>
 function renderOverlay() {
   const o = S.overlay;
   $$("#models button").forEach((b) => b.classList.toggle("sel", +b.dataset.model === o.model));
-  $$("#corners button").forEach((b) => b.classList.toggle("sel", +b.dataset.corner === o.corner));
+  $$("#corners button").forEach((b) => b.classList.toggle("sel", !o.free && +b.dataset.corner === o.corner));
   $$("#skins button").forEach((b) => b.classList.toggle("sel", +b.dataset.skin === o.skin));
   $$("input[data-ov]").forEach((el) => {
     const v = Math.round(o[el.dataset.ov] * 100);
@@ -514,6 +537,7 @@ function renderLive(st) {
 
   renderPad(l);
   $$(".t-overlay").forEach((el) => (el.checked = st.overlay));
+  renderMove(st);
   $$(".t-emu").forEach((el) => (el.checked = st.emulation));
 
   // Émulation

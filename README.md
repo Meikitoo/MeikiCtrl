@@ -68,6 +68,7 @@ Les réglages sont sauvegardés dans `%APPDATA%\MeikiCtrl\settings.json`, les st
 |---|---|
 | F8 | Afficher / cacher l'overlay |
 | F9 | Recentrer l'overlay |
+| F10 | Déplacer l'overlay à la souris (glisser-déposer), F10 à nouveau pour terminer |
 
 ## Performances
 

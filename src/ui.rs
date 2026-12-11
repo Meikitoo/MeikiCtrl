@@ -24,6 +24,10 @@ struct LiveOut {
     sys: Sys,
     overlay: bool,
     emulation: bool,
+    /// Mode déplacement de l'overlay en cours.
+    overlay_edit: bool,
+    /// L'overlay est à une position libre (posée à la souris) plutôt qu'à un coin.
+    overlay_free: bool,
 }
 
 /// Infos en direct (interrogé ~30 fois par seconde, seulement quand la fenêtre est ouverte).
@@ -34,6 +38,8 @@ fn get_live(state: Sh<'_>) -> LiveOut {
         sys: state.sys.lock().map(|s| s.clone()).unwrap_or_default(),
         overlay: state.overlay_visible.load(Ordering::Relaxed),
         emulation: state.emulation_on.load(Ordering::Relaxed),
+        overlay_edit: state.overlay_edit.load(Ordering::Relaxed),
+        overlay_free: state.settings.lock().map(|s| s.overlay.free).unwrap_or(false),
     }
 }
 
@@ -56,7 +62,13 @@ fn save_settings(state: Sh<'_>, settings: Settings) {
     let mut overlay_changed = false;
     update_settings(&state, |s| {
         // Ces deux-là sont gérés par leurs interrupteurs : on garde les valeurs actuelles.
+        // La position posée à la souris est gérée par l'overlay lui-même.
         let (o, e) = (s.overlay_on, s.emulation_on);
+        let (free, x, y) = (s.overlay.free, s.overlay.x, s.overlay.y);
+        let mut settings = settings;
+        settings.overlay.free = free;
+        settings.overlay.x = x;
+        settings.overlay.y = y;
         overlay_changed = s.overlay != settings.overlay;
         *s = settings;
         s.overlay_on = o;
@@ -71,6 +83,22 @@ fn save_settings(state: Sh<'_>, settings: Settings) {
 fn set_overlay(state: Sh<'_>, on: bool) {
     state.overlay_visible.store(on, Ordering::Relaxed);
     update_settings(&state, |s| s.overlay_on = on);
+}
+
+/// Mode déplacement : glisser l'overlay à la souris (comme F10).
+#[tauri::command]
+fn set_overlay_edit(state: Sh<'_>, on: bool) {
+    state.overlay_edit.store(on, Ordering::Relaxed);
+}
+
+/// Range l'overlay dans un coin (et oublie la position libre).
+#[tauri::command]
+fn set_overlay_corner(state: Sh<'_>, corner: u8) {
+    update_settings(&state, |s| {
+        s.overlay.corner = corner;
+        s.overlay.free = false;
+    });
+    state.bump_overlay();
 }
 
 #[tauri::command]
@@ -303,6 +331,8 @@ pub fn run(shared: Arc<Shared>) {
             get_settings,
             save_settings,
             set_overlay,
+            set_overlay_edit,
+            set_overlay_corner,
             set_emulation,
             recenter,
             set_autostart,
@@ -320,9 +350,10 @@ pub fn run(shared: Arc<Shared>) {
             let tr = |fr: &'static str, eng: &'static str| if en { eng } else { fr };
             let open = MenuItem::with_id(app, "open", tr("Ouvrir MeikiCtrl", "Open MeikiCtrl"), true, None::<&str>)?;
             let overlay = MenuItem::with_id(app, "overlay", tr("Overlay : afficher / cacher (F8)", "Overlay: show / hide (F8)"), true, None::<&str>)?;
+            let mv = MenuItem::with_id(app, "move", tr("Overlay : déplacer à la souris (F10)", "Overlay: move with the mouse (F10)"), true, None::<&str>)?;
             let emu = MenuItem::with_id(app, "emu", tr("Émulation Xbox : activer / couper", "Xbox emulation: on / off"), true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", tr("Quitter MeikiCtrl", "Quit MeikiCtrl"), true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &overlay, &emu, &quit_item])?;
+            let menu = Menu::with_items(app, &[&open, &overlay, &mv, &emu, &quit_item])?;
 
             let mut tray = TrayIconBuilder::with_id("meikictrl")
                 .tooltip("MeikiCtrl")
@@ -333,6 +364,10 @@ pub fn run(shared: Arc<Shared>) {
                     match event.id.as_ref() {
                         "open" => open_main(app),
                         "overlay" => toggle(&st, true),
+                        "move" => {
+                            let v = !st.overlay_edit.load(Ordering::Relaxed);
+                            st.overlay_edit.store(v, Ordering::Relaxed);
+                        }
                         "emu" => toggle(&st, false),
                         "quit" => quit(app),
                         _ => {}

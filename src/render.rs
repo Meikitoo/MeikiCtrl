@@ -68,6 +68,8 @@ pub struct Renderer {
     height: u32,
     /// Images sautées parce que Windows n'avait pas encore affiché la précédente.
     pub skipped: u32,
+    /// Couleur de fond (prémultipliée) : transparente, teintée en mode déplacement.
+    pub clear: [f32; 4],
     /// Priorité GPU obtenue : « temps réel », « haute » ou « normale ».
     pub gpu_priority: &'static str,
 }
@@ -230,6 +232,7 @@ impl Renderer {
                 width,
                 height,
                 skipped: 0,
+                clear: [0.0; 4],
                 gpu_priority,
             })
         }
@@ -239,7 +242,7 @@ impl Renderer {
         unsafe {
             let ctx = &self.ctx;
             ctx.OMSetRenderTargets(Some(&[Some(self.msaa_rtv.clone())]), &self.dsv);
-            ctx.ClearRenderTargetView(&self.msaa_rtv, &[0.0f32; 4]);
+            ctx.ClearRenderTargetView(&self.msaa_rtv, &self.clear);
             ctx.ClearDepthStencilView(&self.dsv, D3D11_CLEAR_DEPTH.0 as u32, 1.0, 0);
             ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
                 TopLeftX: 0.0,

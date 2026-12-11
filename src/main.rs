@@ -33,9 +33,13 @@ const FPS_ACTIVE: f32 = 60.0; // quand tu joues
 const FPS_IDLE: f32 = 30.0; // quand rien ne bouge
 const IDLE_AFTER_S: f32 = 3.0;
 
-// Raccourcis globaux : F8 = afficher/cacher l'overlay, F9 = recentrer
+// Raccourcis globaux : F8 = afficher/cacher l'overlay, F9 = recentrer, F10 = déplacer
 const HK_TOGGLE: i32 = 1;
 const HK_RECENTER: i32 = 3;
+const HK_MOVE: i32 = 4;
+/// Le mode déplacement se ferme tout seul après ce temps sans toucher l'overlay
+/// (pour ne jamais rester à bloquer les clics en jeu).
+const EDIT_TIMEOUT_S: u64 = 60;
 
 fn main() {
     let settings = Settings::load();
@@ -129,8 +133,11 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
     unsafe {
         let _ = RegisterHotKey(ov.hwnd, HK_TOGGLE, MOD_NOREPEAT, VK_F8.0 as u32);
         let _ = RegisterHotKey(ov.hwnd, HK_RECENTER, MOD_NOREPEAT, VK_F9.0 as u32);
+        let _ = RegisterHotKey(ov.hwnd, HK_MOVE, MOD_NOREPEAT, VK_F10.0 as u32);
     }
-    println!("Overlay prêt — F8 : afficher/cacher · F9 : recentrer");
+    println!("Overlay prêt — F8 : afficher/cacher · F9 : recentrer · F10 : déplacer");
+    let mut editing = false;
+    let mut edit_touched = Instant::now();
 
     let mut shown = true;
     // Diagnostic : images dessinées et temps de rendu max, affichés toutes les 5 s.
@@ -153,6 +160,10 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
                             shared.overlay_visible.store(v, Ordering::Relaxed);
                         }
                         HK_RECENTER => anim.recenter(),
+                        HK_MOVE => {
+                            let v = !shared.overlay_edit.load(Ordering::Relaxed);
+                            shared.overlay_edit.store(v, Ordering::Relaxed);
+                        }
                         _ => {}
                     }
                     continue;
@@ -162,8 +173,35 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
             }
         }
 
-        // 2. Afficher/cacher selon l'interface ou le raccourci
-        let want = shared.overlay_visible.load(Ordering::Relaxed);
+        // Mode déplacement (bouton de l'interface ou F10)
+        let edit = shared.overlay_edit.load(Ordering::Relaxed);
+        if edit != editing {
+            ov.set_edit(edit);
+            editing = edit;
+            edit_touched = Instant::now();
+        }
+        if editing {
+            if overlay::take_touched() {
+                edit_touched = Instant::now();
+            } else if edit_touched.elapsed() > Duration::from_secs(EDIT_TIMEOUT_S) {
+                shared.overlay_edit.store(false, Ordering::Relaxed);
+            }
+        }
+        // Manette déposée : on garde la nouvelle position.
+        if let Some((x, y)) = overlay::take_drop() {
+            cfg.free = true;
+            cfg.x = x;
+            cfg.y = y;
+            if let Ok(mut s) = shared.settings.lock() {
+                s.overlay.free = true;
+                s.overlay.x = x;
+                s.overlay.y = y;
+                s.save();
+            }
+        }
+
+        // 2. Afficher/cacher selon l'interface ou le raccourci (toujours visible pendant un déplacement)
+        let want = shared.overlay_visible.load(Ordering::Relaxed) || editing;
         if want != shown {
             ov.set_visible(want);
             shown = want;
@@ -200,6 +238,13 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
         let asset = models.pick(cfg.model, snap.xbox);
         let scene = model::build(&anim, &snap, asset, &look);
         if let Some(r) = renderer.as_mut() {
+            // En mode déplacement, un voile de la couleur d'accent montre la zone à attraper.
+            r.clear = if editing {
+                let a = 0.22;
+                [cfg.accent[0] * a, cfg.accent[1] * a, cfg.accent[2] * a, a]
+            } else {
+                [0.0; 4]
+            };
             let t0 = Instant::now();
             r.render(&scene, anim.t)?;
             stat_worst = stat_worst.max(t0.elapsed());
@@ -227,7 +272,7 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
 
         // 4. Rythme : 60 i/s quand tu joues, 30 quand rien ne bouge.
         //    Au repos, une entrée réveille l'overlay tout de suite (pas d'attente de 33 ms).
-        let fps = if anim.idle_for() > IDLE_AFTER_S { FPS_IDLE } else { FPS_ACTIVE };
+        let fps = if anim.idle_for() > IDLE_AFTER_S && !editing { FPS_IDLE } else { FPS_ACTIVE };
         let can_wake = fps == FPS_IDLE;
         let deadline = frame_start + Duration::from_secs_f32(1.0 / fps);
         let earliest = frame_start + Duration::from_millis(8);
@@ -238,6 +283,15 @@ fn overlay_loop(shared: Arc<Shared>) -> windows::core::Result<()> {
             }
             if can_wake && now >= earliest && shared.input_seq.load(Ordering::Relaxed) != seen_seq {
                 break;
+            }
+            // Pendant un déplacement, la souris est suivie à chaque milliseconde (glisser fluide).
+            if editing {
+                unsafe {
+                    let mut msg = MSG::default();
+                    while PeekMessageW(&mut msg, None, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
             }
             std::thread::sleep(Duration::from_millis(1));
         }

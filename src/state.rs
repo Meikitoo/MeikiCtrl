@@ -87,11 +87,16 @@ pub struct OverlayCfg {
     pub model: u8,
     /// Habillage de la coque : 0 = éclairs, 1 = noir mat, 2 = blanc, 3 = couleur.
     pub skin: u8,
+    /// Position libre (posée à la souris) au lieu d'un coin.
+    pub free: bool,
+    /// Centre de l'overlay en pixels écran, quand `free` est activé.
+    pub x: i32,
+    pub y: i32,
 }
 
 impl Default for OverlayCfg {
     fn default() -> Self {
-        Self { corner: 0, scale: 1.0, opacity: 1.0, accent: [0.0, 0.85, 1.0], model: 0, skin: 0 }
+        Self { corner: 0, scale: 1.0, opacity: 1.0, accent: [0.0, 0.85, 1.0], model: 0, skin: 0, free: false, x: 0, y: 0 }
     }
 }
 
@@ -321,6 +326,8 @@ pub struct Shared {
     /// Un jeu qui bloque l'émulation est lancé : émulation et masquage en pause.
     pub emulation_blocked: AtomicBool,
     pub recenter: AtomicBool,
+    /// Mode déplacement : l'overlay attrape la souris pour être glissé (F10).
+    pub overlay_edit: AtomicBool,
     /// Incrémenté à chaque changement des réglages de l'overlay.
     pub overlay_rev: AtomicU32,
     /// Incrémenté à chaque changement d'entrée (bouton, stick, gâchette) : réveille l'overlay.
@@ -346,6 +353,7 @@ impl Shared {
             emulation_on: AtomicBool::new(settings.emulation_on),
             emulation_blocked: AtomicBool::new(false),
             recenter: AtomicBool::new(false),
+            overlay_edit: AtomicBool::new(false),
             overlay_rev: AtomicU32::new(0),
             input_seq: AtomicU64::new(0),
             stats: Mutex::new(crate::stats::Tracker::new()),
